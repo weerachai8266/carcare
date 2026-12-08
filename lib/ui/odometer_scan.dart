@@ -15,7 +15,7 @@ Future<double?> scanOdometer(
   double? currentOdometer,
   OdometerScanner scanner = const OdometerScanner(),
 }) async {
-  final source = await _pickSource(context);
+  final source = await pickScanSource(context, cameraLabel: 'ถ่ายรูปเรือนไมล์');
   if (source == null || !context.mounted) return null;
 
   List<String>? lines;
@@ -51,7 +51,10 @@ Future<double?> scanOdometer(
   );
 }
 
-Future<ImageSource?> _pickSource(BuildContext context) {
+Future<ImageSource?> pickScanSource(
+  BuildContext context, {
+  required String cameraLabel,
+}) {
   return showModalBottomSheet<ImageSource>(
     context: context,
     showDragHandle: true,
@@ -61,7 +64,7 @@ Future<ImageSource?> _pickSource(BuildContext context) {
         children: [
           ListTile(
             leading: const Icon(Icons.photo_camera_outlined),
-            title: const Text('ถ่ายรูปเรือนไมล์'),
+            title: Text(cameraLabel),
             onTap: () => Navigator.of(context).pop(ImageSource.camera),
           ),
           ListTile(

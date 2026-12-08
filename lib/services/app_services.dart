@@ -25,7 +25,7 @@ class AppServices {
 
   static const appVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '1.1.0+5',
+    defaultValue: '1.2.1+9',
   );
 
   /// web client id จาก Google Cloud Console

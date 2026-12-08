@@ -4,6 +4,8 @@ import '../data/fuel_repository.dart';
 import '../models/fuel_entry.dart';
 import '../models/fuel_types.dart';
 import '../services/fuel_math.dart';
+import '../services/fuel_receipt.dart';
+import '../services/odometer_scanner.dart';
 import 'format.dart';
 import 'odometer_scan.dart';
 import 'vehicle_data.dart';
@@ -37,6 +39,7 @@ class _FuelFormScreenState extends State<FuelFormScreen> {
   late bool _missedEntries;
   String? _fuelType;
   bool _saving = false;
+  bool _scanningReceipt = false;
 
   /// ลำดับที่ผู้ใช้แตะสามช่องนี้ ตัวหน้าสุดคือช่องที่เพิ่งแก้ล่าสุด
   ///
@@ -184,9 +187,78 @@ class _FuelFormScreenState extends State<FuelFormScreen> {
       context,
       currentOdometer: widget.data.odometer,
     );
-    if (value == null) return;
+    if (value == null || !mounted) return;
 
     _odo.text = _plain(value);
+  }
+
+  Future<void> _scanReceipt() async {
+    setState(() => _scanningReceipt = true);
+    try {
+      final source = await pickScanSource(context, cameraLabel: 'ถ่ายรูปบิล');
+      if (source == null || !mounted) return;
+      final lines = await const OdometerScanner().readLines(source);
+      if (lines == null || !mounted) return;
+      final receipt = parseFuelReceipt(lines, now: DateTime.now());
+      if (receipt == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('อ่านข้อมูลบิลไม่ได้ ลองถ่ายให้ชัดขึ้น')),
+        );
+        return;
+      }
+
+      final date = receipt.date;
+      final liters = receipt.liters;
+      final fields = [
+        if (receipt.total != null) 'ยอดรวม ${_plain(receipt.total!)} บาท',
+        if (receipt.price != null) 'ราคาต่อลิตร ${_plain(receipt.price!)} บาท',
+        if (liters != null) '${_plain(liters)} ลิตร',
+        if (date != null) Fmt.dateFull(date),
+        if (receipt.station != null) 'ปั๊ม ${receipt.station}',
+        if (receipt.fuelType != null) receipt.fuelType!,
+      ];
+      final useReceipt = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('ตรวจข้อมูลจากบิล'),
+          content: Text(fields.join('\n')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('ยกเลิก'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('กรอกลงฟอร์ม'),
+            ),
+          ],
+        ),
+      );
+      if (useReceipt != true || !mounted) return;
+
+      setState(() {
+        _date = date ?? _date;
+        _fuelType = receipt.fuelType ?? _fuelType;
+        if (receipt.station != null) _station.text = receipt.station!;
+        if (receipt.price != null && receipt.total != null) {
+          _updating = true;
+          if (liters != null) _liters.text = _plain(liters);
+          _price.text = _plain(receipt.price!);
+          _total.text = _plain(receipt.total!);
+          _updating = false;
+          _editOrder
+            ..remove(FuelField.liters)
+            ..add(FuelField.liters);
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('เปิดหรืออ่านรูปบิลไม่สำเร็จ')),
+      );
+    } finally {
+      if (mounted) setState(() => _scanningReceipt = false);
+    }
   }
 
   Future<void> _pickDate() async {
@@ -338,6 +410,12 @@ class _FuelFormScreenState extends State<FuelFormScreen> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
           children: [
             OutlinedButton.icon(
+              onPressed: _saving || _scanningReceipt ? null : _scanReceipt,
+              icon: const Icon(Icons.document_scanner_outlined),
+              label: Text(_scanningReceipt ? 'กำลังอ่านบิล…' : 'สแกนบิลเติมน้ำมัน'),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
               onPressed: _pickDate,
               icon: const Icon(Icons.calendar_today, size: 18),
               label: Text('วันที่เติม: ${Fmt.dateFull(_date)}'),
@@ -460,7 +538,7 @@ class _FuelFormScreenState extends State<FuelFormScreen> {
             ),
             const SizedBox(height: 16),
             FilledButton.icon(
-              onPressed: _saving ? null : _save,
+              onPressed: _saving || _scanningReceipt ? null : _save,
               icon: _saving
                   ? const SizedBox(
                       width: 18,
